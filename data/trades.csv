@@ -1,0 +1,2 @@
+logged_utc;symbol;range;range_date;dir;range_high;range_low;atr;break_utc;entry_utc;entry;stop;tp1;tp2;result_1atr;gross_R_1atr;net_R_1atr;result_2atr;gross_R_2atr;net_R_2atr;spread;alerted_live;point;net_pts_1atr;net_pts_2atr;break_close;break_bar_hour_utc;box72_high;box72_low;box120_high;box120_low;daily_atr14;ea_version
+2026.12.15 16:17;BRENTCash;Asia;2026.12.15;DOWN;86.63;85.40;0.52;2026.12.15 10:00;2026.12.15 11:27;85.40;85.92;84.88;84.37;WIN;1.000;0.903;WIN;2.000;1.903;0.05;yes;;;;;;;;;;;

@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SY Session Breakouts: forward test log</title>
+<style>
+:root { color-scheme: light; --bg:#f6f6f4; --surface:#ffffff; --text:#191919; --muted:#666666; --grid:#e4e4e0; --line:#cfcfca;
+  --s1:#257de0; --s2:#f47230; --good:#008a17; --bad:#ec4647; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { color-scheme: dark; --bg:#111111; --surface:#191919; --text:#efefef; --muted:#9c9c9c; --grid:#2b2b2b; --line:#3a3a3a;
+  --s1:#338ced; --s2:#e76624; --good:#0aac23; --bad:#eb6263; } }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#111111; --surface:#191919; --text:#efefef; --muted:#9c9c9c; --grid:#2b2b2b; --line:#3a3a3a;
+  --s1:#338ced; --s2:#e76624; --good:#0aac23; --bad:#eb6263; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 32px 0 10px; }
+.sub { color: var(--muted); margin: 0 0 16px; }
+.banner { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--s2); padding: 10px 14px; border-radius: 6px; margin: 12px 0 20px; }
+.tiles { display:grid; grid-template-columns: repeat(auto-fit, minmax(135px,1fr)); gap: 10px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+.tile .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.tile .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tile .n { color: var(--muted); font-size: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+.legend { display:flex; gap:16px; margin: 0 0 8px; color: var(--muted); font-size: 13px; flex-wrap: wrap; }
+.legend i { display:inline-block; width:18px; height:3px; border-radius:2px; vertical-align:middle; margin-right:6px; }
+#chartwrap { position: relative; }
+svg { width: 100%; height: auto; display:block; }
+#tip { position:absolute; pointer-events:none; background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:6px 9px; font-size:12px; box-shadow:0 2px 8px rgba(0,0,0,.18); display:none; white-space:nowrap; z-index:2; }
+table { width:100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+th, td { text-align:left; padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--muted); font-weight:600; font-size: 12px; }
+td.num, th.num { text-align:right; }
+.scroll { overflow-x:auto; }
+.pos { color: var(--good); } .neg { color: var(--bad); }
+.pill { font-size: 11px; padding: 1px 6px; border-radius: 10px; border:1px solid var(--line); color: var(--muted); }
+ul.rules { margin: 6px 0 0 18px; padding:0; } ul.rules li { margin: 3px 0; }
+footer { margin-top: 36px; color: var(--muted); font-size: 12px; }
+.err { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+<h1>SY Session Breakouts: forward test log</h1>
+<p class="sub" id="updated">Loading…</p>
+<div class="banner"><strong>Personal research log, not advice and not a signal service.</strong> Every row is a hypothetical test trade produced by fixed rules. Losses, expired trades, trades with no retest and trades whose alert was missed are all counted. Backtest 2015 to 2025 (gold and bitcoin): no edge after costs. This log tests whether that finding holds on new data.</div>
+
+<div class="banner" id="restart"><strong>Start date: 2026-12-15.</strong> This is the day the EA (v1.92) and the chart indicator (v1.24) were frozen. Rows from 2026-12-11 to 2026-12-14 came from earlier builds and are not counted. On 2026-12-16 EA v1.93 added points and break context to the log; the trade rules are unchanged. Any later change to the rules or the code will be dated here and the test treated as a new one.</div>
+
+<div class="tiles" id="tiles"></div>
+
+<h2>Cumulative net R by trade number (order logged)</h2>
+<div class="card">
+  <div class="legend"><span><i style="background:var(--s1)"></i>Target 1 ATR</span><span><i style="background:var(--s2)"></i>Extended 2 ATR</span><span id="small"></span></div>
+  <div id="chartwrap"><svg id="chart" viewBox="0 0 900 340" role="img" aria-label="Cumulative net R by trade"></svg><div id="tip"></div></div>
+</div>
+
+<h2>By symbol</h2>
+<div class="card scroll"><table id="bysym"></table></div>
+
+<h2>Every logged trade, newest first</h2>
+<div class="card scroll"><table id="trades"></table></div>
+
+<h2>Rules (fixed)</h2>
+<div class="card">
+<ul class="rules">
+<li>Ranges in UTC. Asia 00:00 to 08:00. London from London open to New York open. New York from New York open to 00:00. London and New York opens follow each region's daylight saving time.</li>
+<li>A range is watched only in the next session. A break is the first closed H1 bar that closes outside the range.</li>
+<li>Entry on the first touch of the broken edge after the break (the retest), at the edge. No retest before the window closes means no trade, logged as NO_RETEST.</li>
+<li>Stop 1 ATR from the edge. ATR is the 14-bar H1 average true range including the break bar. Target 1 is 1 ATR. Target 2 is 2 ATR, tracked separately. A stop and a target inside the same bar counts as a loss. Unfinished trades expire at 00:00 UTC.</li>
+<li>Results are net of the spread recorded at entry, in units of R (1 R is the stop distance).</li>
+<li>Symbols: GOLD, BTCUSD, BRENTCash on an XM MT5 feed (server UTC+2).</li>
+</ul>
+<p class="sub" style="margin-top:10px" id="stopnote"></p>
+</div>
+
+<p class="note" id="ptsnote" style="color:var(--muted);font-size:13px;margin:8px 0 0">Points are MT5 points for each instrument (GOLD, BTCUSD and BRENTCash all 0.01 on this feed), net of the spread paid, taken from the price distance of each trade. Points are not comparable across instruments, so there is no combined total.</p>
+<footer>Data: <a href="data/trades.csv">data/trades.csv</a> (semicolon separated). The file is committed to this repository, so its history shows every change. A row marked "missed" means the alert was not sent live because the EA was not running; the trade is still counted.</footer>
+</main>
+
+<script>
+const CONFIG = { startDate: "2026-12-15", plannedTradesPerSymbol: 100, plannedMonths: 6, minForReading: 30,
+  // MT5 point size per symbol (price change of one point). Verify in MT5: Market Watch > right-click symbol > Specification.
+  pointSize: { GOLD: 0.01, BTCUSD: 0.01, BRENTCash: 0.01 } };
+
+function parseCSV(text) {
+  const rows = text.replace(/\r/g, "").split("\n").filter(l => l.trim() !== "");
+  const head = rows[0].split(";");
+  return rows.slice(1).map(l => { const c = l.split(";"); const o = {}; head.forEach((h, i) => o[h] = (c[i] ?? "").trim()); return o; });
+}
+const num = s => (s === "" || s == null || isNaN(+s)) ? null : +s;
+const fmtR = v => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(2);
+const cls = v => v == null ? "" : v > 0 ? "pos" : v < 0 ? "neg" : "";
+// Points: from the EA (v1.93 and later) when logged, otherwise calculated: gross R x ATR minus the spread paid, over the point size.
+const netPrice = (r, which) => { const g = num(r["gross_R_" + which]), atr = num(r.atr), sp = num(r.spread); return (g == null || atr == null) ? null : g * atr - (sp ?? 0); };
+const netPts = (r, which) => { const logged = num(r["net_pts_" + which]); if (logged != null) return logged; const v = netPrice(r, which), ps = num(r.point) || CONFIG.pointSize[r.symbol]; return (v == null || !ps) ? null : v / ps; };
+const fmtP = v => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.round(Math.abs(v)).toLocaleString("en-US");
+const el = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
+fetch("data/trades.csv", { cache: "no-store" }).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); }).then(t => render(parseCSV(t)))
+ .catch(e => { el("updated").innerHTML = '<span class="err">Could not load data/trades.csv (' + esc(e.message) + ').</span>'; });
+
+function render(all) {
+  all.sort((a, b) => a.logged_utc.localeCompare(b.logged_utc));
+  const done = all.filter(r => r.entry_utc !== "");
+  const noRt = all.filter(r => r.result_1atr === "NO_RETEST");
+  const last = all.length ? all[all.length - 1].logged_utc : "n/a";
+  el("updated").textContent = "Forward test started " + CONFIG.startDate + ". Last trade logged " + last + " UTC. " + done.length + " trades with a result, " + noRt.length + " with no retest.";
+
+  // per-trade series
+  let c1 = 0, c2 = 0;
+  const pts = done.map((r, i) => { const a = num(r.net_R_1atr) ?? 0, b = num(r.net_R_2atr) ?? 0; c1 += a; c2 += b; return { i: i + 1, r, a, b, c1, c2 }; });
+  const wins1 = done.filter(r => r.result_1atr === "WIN").length;
+  const losses1 = done.filter(r => r.result_1atr === "LOSS").length;
+  const exp1 = done.filter(r => r.result_1atr === "EXPIRED").length;
+  const n = done.length;
+  const missed = done.filter(r => r.alerted_live === "no").length;
+  const tile = (k, v, nn, c) => '<div class="tile"><div class="k">' + k + '</div><div class="v ' + (c || "") + '">' + v + '</div><div class="n">' + nn + '</div></div>';
+  el("tiles").innerHTML =
+    tile("Net R, 1 ATR", fmtR(c1), "n = " + n + " trades", cls(c1)) +
+    tile("Net R, 2 ATR", fmtR(c2), "n = " + n + " trades", cls(c2)) +
+    tile("Avg R per trade, 1 ATR", n ? fmtR(c1 / n) : "–", "n = " + n, cls(n ? c1 : null)) +
+    tile("Wins / losses / expired", wins1 + " / " + losses1 + " / " + exp1, "1 ATR target") +
+    tile("No retest", String(noRt.length), "no trade taken") +
+    tile("Alert missed live", String(missed), "still counted");
+  el("small").textContent = n < CONFIG.minForReading ? "Sample too small to read: " + n + " trades, " + CONFIG.minForReading + " per symbol needed before any pattern means anything." : "";
+  el("stopnote").textContent = "Planned stop condition: " + CONFIG.plannedTradesPerSymbol + " trades per symbol or " + CONFIG.plannedMonths + " months from the start date, whichever comes first. The result is reported either way.";
+
+  drawChart(pts);
+  drawSymbols(all, done);
+  drawTrades(all);
+}
+
+function drawChart(pts) {
+  const svg = el("chart"), W = 900, H = 340, L = 52, R = 130, T = 14, B = 34;
+  if (!pts.length) { svg.innerHTML = '<text x="20" y="40" fill="currentColor">No completed trades yet.</text>'; return; }
+  const maxI = Math.max(pts.length, 2);
+  const ys = pts.flatMap(p => [p.c1, p.c2]).concat([0]);
+  let lo = Math.min(...ys), hi = Math.max(...ys); const pad = (hi - lo) * 0.12 || 1; lo -= pad; hi += pad;
+  const x = i => L + (i - 1) / (maxI - 1) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const step = [0.5, 1, 2, 5, 10, 20].find(s => (hi - lo) / s <= 7) || 20;
+  let g = "";
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--grid)"/><text x="' + (L - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + v.toFixed(1) + '</text>';
+  g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(0) + '" y2="' + y(0) + '" stroke="var(--muted)" stroke-width="1.2"/>';
+  const tickEvery = Math.max(1, Math.ceil(maxI / 12));
+  for (let i = 1; i <= maxI; i += tickEvery) g += '<text x="' + x(i) + '" y="' + (H - 12) + '" text-anchor="middle" font-size="11" fill="var(--muted)">' + i + '</text>';
+  const path = k => pts.map((p, j) => (j ? "L" : "M") + x(p.i) + " " + y(p[k])).join(" ");
+  g += '<path d="' + path("c1") + '" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round"/>';
+  g += '<path d="' + path("c2") + '" fill="none" stroke="var(--s2)" stroke-width="2" stroke-linejoin="round"/>';
+  const lp = pts[pts.length - 1];
+  const l1 = y(lp.c1), l2 = y(lp.c2), gap = Math.abs(l1 - l2) < 16 ? 8 : 0;
+  g += '<circle cx="' + x(lp.i) + '" cy="' + l1 + '" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"/><circle cx="' + x(lp.i) + '" cy="' + l2 + '" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"/>';
+  g += '<text x="' + (x(lp.i) + 10) + '" y="' + (l1 + 4 - (l1 < l2 ? gap : -gap)) + '" font-size="12" fill="var(--text)">1 ATR ' + fmtR(lp.c1) + ' R</text>';
+  g += '<text x="' + (x(lp.i) + 10) + '" y="' + (l2 + 4 + (l1 < l2 ? gap : -gap)) + '" font-size="12" fill="var(--text)">2 ATR ' + fmtR(lp.c2) + ' R</text>';
+  g += '<line id="cross" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"/><rect id="hit" x="' + L + '" y="' + T + '" width="' + (W - L - R) + '" height="' + (H - T - B) + '" fill="transparent"/>';
+  svg.innerHTML = g;
+  const tip = el("tip"), wrap = el("chartwrap"), cross = el("cross"), hit = el("hit");
+  hit.addEventListener("mousemove", ev => {
+    const bb = svg.getBoundingClientRect(), sx = (ev.clientX - bb.left) / bb.width * W;
+    let best = pts[0]; pts.forEach(p => { if (Math.abs(x(p.i) - sx) < Math.abs(x(best.i) - sx)) best = p; });
+    cross.setAttribute("x1", x(best.i)); cross.setAttribute("x2", x(best.i)); cross.setAttribute("visibility", "visible");
+    const r = best.r;
+    tip.innerHTML = "<strong>#" + best.i + " " + esc(r.symbol) + " " + esc(r.range) + " " + esc(r.dir) + "</strong><br>" + esc(r.entry_utc) + " UTC<br>1 ATR: " + esc(r.result_1atr) + " " + fmtR(best.a) + " R<br>2 ATR: " + esc(r.result_2atr) + " " + fmtR(best.b) + " R<br>Cumulative " + fmtR(best.c1) + " / " + fmtR(best.c2);
+    tip.style.display = "block";
+    const wb = wrap.getBoundingClientRect(); let left = ev.clientX - wb.left + 14; if (left > wb.width - 190) left = ev.clientX - wb.left - 190;
+    tip.style.left = left + "px"; tip.style.top = (ev.clientY - wb.top + 10) + "px";
+  });
+  hit.addEventListener("mouseleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+}
+
+function drawSymbols(all, done) {
+  const syms = [...new Set(all.map(r => r.symbol))];
+  let h = '<tr><th>Symbol</th><th class="num">Trades</th><th class="num">Win</th><th class="num">Loss</th><th class="num">Expired</th><th class="num">No retest</th><th class="num">Net R, 1 ATR</th><th class="num">Net R, 2 ATR</th><th class="num">Avg R, 1 ATR</th><th class="num">Net pts, 1 ATR</th><th class="num">Net pts, 2 ATR</th><th>Reading</th></tr>';
+  syms.forEach(s => {
+    const d = done.filter(r => r.symbol === s), nr = all.filter(r => r.symbol === s && r.result_1atr === "NO_RETEST").length;
+    const a = d.reduce((t, r) => t + (num(r.net_R_1atr) ?? 0), 0), b = d.reduce((t, r) => t + (num(r.net_R_2atr) ?? 0), 0);
+    const pa = d.reduce((t, r) => t + (netPts(r, "1atr") ?? 0), 0), pb = d.reduce((t, r) => t + (netPts(r, "2atr") ?? 0), 0);
+    h += '<tr><td>' + esc(s) + '</td><td class="num">' + d.length + '</td><td class="num">' + d.filter(r => r.result_1atr === "WIN").length + '</td><td class="num">' + d.filter(r => r.result_1atr === "LOSS").length + '</td><td class="num">' + d.filter(r => r.result_1atr === "EXPIRED").length + '</td><td class="num">' + nr + '</td><td class="num ' + cls(a) + '">' + fmtR(a) + '</td><td class="num ' + cls(b) + '">' + fmtR(b) + '</td><td class="num">' + (d.length ? fmtR(a / d.length) : "–") + '</td><td class="num ' + cls(pa) + '">' + fmtP(pa) + '</td><td class="num ' + cls(pb) + '">' + fmtP(pb) + '</td><td><span class="pill">' + (d.length < CONFIG.minForReading ? "too few trades" : "readable") + '</span></td></tr>';
+  });
+  el("bysym").innerHTML = h;
+}
+
+function drawTrades(all) {
+  let h = '<tr><th>Logged (UTC)</th><th>Symbol</th><th>Range</th><th>Dir</th><th>Entry (UTC)</th><th class="num">Entry</th><th>1 ATR</th><th class="num">Net R</th><th>2 ATR</th><th class="num">Net R</th><th class="num">Pts, 1 ATR</th><th class="num">Pts, 2 ATR</th><th>Live alert</th></tr>';
+  all.slice().reverse().forEach(r => {
+    if (r.result_1atr === "NO_RETEST") {
+      h += '<tr><td>' + esc(r.logged_utc) + '</td><td>' + esc(r.symbol) + '</td><td>' + esc(r.range) + '</td><td>' + esc(r.dir) + '</td><td colspan="8"><span class="pill">no retest, no trade</span> break at ' + esc(r.break_utc) + '</td><td>' + esc(r.alerted_live) + '</td></tr>';
+      return;
+    }
+    const a = num(r.net_R_1atr), b = num(r.net_R_2atr);
+    h += '<tr><td>' + esc(r.logged_utc) + '</td><td>' + esc(r.symbol) + '</td><td>' + esc(r.range) + '</td><td>' + esc(r.dir) + '</td><td>' + esc(r.entry_utc) + '</td><td class="num">' + esc(r.entry) + '</td><td>' + esc(r.result_1atr) + '</td><td class="num ' + cls(a) + '">' + fmtR(a) + '</td><td>' + esc(r.result_2atr) + '</td><td class="num ' + cls(b) + '">' + fmtR(b) + '</td><td class="num ' + cls(netPts(r, "1atr")) + '">' + fmtP(netPts(r, "1atr")) + '</td><td class="num ' + cls(netPts(r, "2atr")) + '">' + fmtP(netPts(r, "2atr")) + '</td><td>' + (r.alerted_live === "no" ? '<span class="pill">missed</span>' : esc(r.alerted_live)) + '</td></tr>';
+  });
+  el("trades").innerHTML = h;
+}
+</script>
+</body>
+</html>
