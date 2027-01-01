@@ -39,6 +39,9 @@ td.num, th.num { text-align:right; }
 ul.rules { margin: 6px 0 0 18px; padding:0; } ul.rules li { margin: 3px 0; }
 footer { margin-top: 36px; color: var(--muted); font-size: 12px; }
 .err { color: var(--bad); }
+.chartwrap .tip{pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.18);white-space:nowrap;z-index:2}
+.chartwrap svg{width:100%;height:auto;display:block}
+#oldcharts .card,#s2charts .card{margin-bottom:14px}
 </style>
 </head>
 <body>
@@ -49,13 +52,18 @@ footer { margin-top: 36px; color: var(--muted); font-size: 12px; }
 
 <div class="banner" id="restart"><strong>Start date: 2026-12-15.</strong> This is the day the EA (v1.92) and the chart indicator (v1.24) were frozen. Rows from 2026-12-11 to 2026-12-14 came from earlier builds and are not counted. On 2026-12-16 EA v1.93 added points and break context to the log; the trade rules are unchanged. Any later change to the rules or the code will be dated here and the test treated as a new one.</div>
 
+
+<div class="banner" id="scheme2note"><strong>Change dated 2026-12-29: the test moves to a two-position scheme from 2027-01-01.</strong> The old scheme (one position per trade, target 1 ATR, with the 2 ATR column tracked separately) is closed and frozen on 2026-12-31. Its table and chart below stay exactly as they are, are not restated, and are not used for the gate any more. From 2027-01-01 every retest trade is scored as <em>two equal positions</em> with the same entry and the same stop: position 1 targets 1 ATR, position 2 targets 2 ATR, and when position 1 hits its target the stop of position 2 moves to entry plus the spread recorded at entry. Anything still open at 21:40 UTC is closed there. Same alerts, same entries, same cost convention; nothing before 2027-01-01 is looked at. <strong>The gate now runs on this series only:</strong> GOLD, at least 60 trades from 2027-01-01, positive net average after spread, and the 95% range of the average above −0.05 R. The old scheme ended with too few trades to read, and that is how it is reported.</div>
+
+<h2>Scheme 2 (the gate series, from 2027-01-01)</h2>
+<div class="card"><div class="tiles" id="s2tiles"></div><p class="small" id="s2gate"></p><div id="s2charts"></div><div class="scroll"><table id="s2trades"></table></div></div>
+
+<h2>Old scheme (frozen 2026-12-31): one position, 1 ATR and 2 ATR tracked separately</h2>
 <div class="tiles" id="tiles"></div>
 
-<h2>Cumulative net R by trade number (order logged)</h2>
-<div class="card">
-  <div class="legend"><span><i style="background:var(--s1)"></i>Target 1 ATR</span><span><i style="background:var(--s2)"></i>Extended 2 ATR</span><span id="small"></span></div>
-  <div id="chartwrap"><svg id="chart" viewBox="0 0 900 340" role="img" aria-label="Cumulative net R by trade"></svg><div id="tip"></div></div>
-</div>
+<h2>Cumulative net R by trade number, one chart per instrument (old scheme)</h2>
+<div id="oldcharts"></div>
+<p class="small" id="small"></p>
 
 <h2>By symbol</h2>
 <div class="card scroll"><table id="bysym"></table></div>
@@ -129,42 +137,47 @@ function render(all) {
   el("small").textContent = n < CONFIG.minForReading ? "Sample too small to read: " + n + " trades, " + CONFIG.minForReading + " per symbol needed before any pattern means anything." : "";
   el("stopnote").textContent = "Planned stop condition: " + CONFIG.plannedTradesPerSymbol + " trades per symbol or " + CONFIG.plannedMonths + " months from the start date, whichever comes first. The result is reported either way.";
 
-  drawChart(pts);
+  const syms0 = [...new Set(pts.map(p => p.r.symbol))];
+  el("oldcharts").innerHTML = "";
+  syms0.forEach(sym => { const pp = []; let a1 = 0, a2 = 0; pts.filter(p => p.r.symbol === sym).forEach((p, j) => { a1 += p.a; a2 += p.b; pp.push({ i: j + 1, r: p.r, a: p.a, b: p.b, c1: a1, c2: a2 }); });
+    const card = mkChartCard(el("oldcharts"), sym + " (" + pp.length + " trades)", [["c1", "var(--s1)", "Target 1 ATR"], ["c2", "var(--s2)", "Extended 2 ATR"]]);
+    drawChart(card, pp, [["c1", "var(--s1)", "1 ATR"], ["c2", "var(--s2)", "2 ATR"]], (best) => "<strong>#" + best.i + " " + esc(best.r.symbol) + " " + esc(best.r.range) + " " + esc(best.r.dir) + "</strong><br>" + esc(best.r.entry_utc) + " UTC<br>1 ATR: " + esc(best.r.result_1atr) + " " + fmtR(best.a) + " R<br>2 ATR: " + esc(best.r.result_2atr) + " " + fmtR(best.b) + " R<br>Cumulative " + fmtR(best.c1) + " / " + fmtR(best.c2)); });
   drawSymbols(all, done);
   drawTrades(all);
 }
 
-function drawChart(pts) {
-  const svg = el("chart"), W = 900, H = 340, L = 52, R = 130, T = 14, B = 34;
+function mkChartCard(parent, title, legend) {
+  const d = document.createElement("div"); d.className = "card";
+  d.innerHTML = '<h3 style="margin:0 0 6px;font-size:15px">' + esc(title) + '</h3><div class="legend">' + legend.map(l => '<span><i style="background:' + l[1] + '"></i>' + l[2] + '</span>').join("") + '</div><div class="chartwrap" style="position:relative"><svg viewBox="0 0 900 340" role="img" aria-label="Cumulative net R, ' + esc(title) + '"></svg><div class="tip" style="display:none;position:absolute"></div></div>';
+  parent.appendChild(d); return d;
+}
+function drawChart(card, pts, series, tipHtml) {
+  const svg = card.querySelector("svg"), wrap = card.querySelector(".chartwrap"), tip = card.querySelector(".tip");
+  const W = 900, H = 340, L = 52, R = 130, T = 14, B = 34;
   if (!pts.length) { svg.innerHTML = '<text x="20" y="40" fill="currentColor">No completed trades yet.</text>'; return; }
   const maxI = Math.max(pts.length, 2);
-  const ys = pts.flatMap(p => [p.c1, p.c2]).concat([0]);
+  const ys = pts.flatMap(p => series.map(k => p[k[0]])).concat([0]);
   let lo = Math.min(...ys), hi = Math.max(...ys); const pad = (hi - lo) * 0.12 || 1; lo -= pad; hi += pad;
   const x = i => L + (i - 1) / (maxI - 1) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
-  const step = [0.5, 1, 2, 5, 10, 20].find(s => (hi - lo) / s <= 7) || 20;
+  const step = [0.5, 1, 2, 5, 10, 20, 50].find(s => (hi - lo) / s <= 7) || 50;
   let g = "";
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--grid)"/><text x="' + (L - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + v.toFixed(1) + '</text>';
   g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(0) + '" y2="' + y(0) + '" stroke="var(--muted)" stroke-width="1.2"/>';
   const tickEvery = Math.max(1, Math.ceil(maxI / 12));
   for (let i = 1; i <= maxI; i += tickEvery) g += '<text x="' + x(i) + '" y="' + (H - 12) + '" text-anchor="middle" font-size="11" fill="var(--muted)">' + i + '</text>';
-  const path = k => pts.map((p, j) => (j ? "L" : "M") + x(p.i) + " " + y(p[k])).join(" ");
-  g += '<path d="' + path("c1") + '" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round"/>';
-  g += '<path d="' + path("c2") + '" fill="none" stroke="var(--s2)" stroke-width="2" stroke-linejoin="round"/>';
+  series.forEach(k => { g += '<path d="' + pts.map((p, j) => (j ? "L" : "M") + x(p.i) + " " + y(p[k[0]])).join(" ") + '" fill="none" stroke="' + k[1] + '" stroke-width="2" stroke-linejoin="round"/>'; });
   const lp = pts[pts.length - 1];
-  const l1 = y(lp.c1), l2 = y(lp.c2), gap = Math.abs(l1 - l2) < 16 ? 8 : 0;
-  g += '<circle cx="' + x(lp.i) + '" cy="' + l1 + '" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"/><circle cx="' + x(lp.i) + '" cy="' + l2 + '" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"/>';
-  g += '<text x="' + (x(lp.i) + 10) + '" y="' + (l1 + 4 - (l1 < l2 ? gap : -gap)) + '" font-size="12" fill="var(--text)">1 ATR ' + fmtR(lp.c1) + ' R</text>';
-  g += '<text x="' + (x(lp.i) + 10) + '" y="' + (l2 + 4 + (l1 < l2 ? gap : -gap)) + '" font-size="12" fill="var(--text)">2 ATR ' + fmtR(lp.c2) + ' R</text>';
-  g += '<line id="cross" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"/><rect id="hit" x="' + L + '" y="' + T + '" width="' + (W - L - R) + '" height="' + (H - T - B) + '" fill="transparent"/>';
+  const ends = series.map(k => ({ k, yy: y(lp[k[0]]) })).sort((p, q) => p.yy - q.yy);
+  for (let n = 1; n < ends.length; n++) if (ends[n].yy - ends[n - 1].yy < 16) ends[n].yy = ends[n - 1].yy + 16;
+  ends.forEach(e => { g += '<circle cx="' + x(lp.i) + '" cy="' + y(lp[e.k[0]]) + '" r="4" fill="' + e.k[1] + '" stroke="var(--surface)" stroke-width="2"/><text x="' + (x(lp.i) + 10) + '" y="' + (e.yy + 4) + '" font-size="12" fill="var(--text)">' + e.k[2] + ' ' + fmtR(lp[e.k[0]]) + ' R</text>'; });
+  g += '<line class="cross" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"/><rect class="hit" x="' + L + '" y="' + T + '" width="' + (W - L - R) + '" height="' + (H - T - B) + '" fill="transparent"/>';
   svg.innerHTML = g;
-  const tip = el("tip"), wrap = el("chartwrap"), cross = el("cross"), hit = el("hit");
+  const cross = svg.querySelector(".cross"), hit = svg.querySelector(".hit");
   hit.addEventListener("mousemove", ev => {
     const bb = svg.getBoundingClientRect(), sx = (ev.clientX - bb.left) / bb.width * W;
     let best = pts[0]; pts.forEach(p => { if (Math.abs(x(p.i) - sx) < Math.abs(x(best.i) - sx)) best = p; });
     cross.setAttribute("x1", x(best.i)); cross.setAttribute("x2", x(best.i)); cross.setAttribute("visibility", "visible");
-    const r = best.r;
-    tip.innerHTML = "<strong>#" + best.i + " " + esc(r.symbol) + " " + esc(r.range) + " " + esc(r.dir) + "</strong><br>" + esc(r.entry_utc) + " UTC<br>1 ATR: " + esc(r.result_1atr) + " " + fmtR(best.a) + " R<br>2 ATR: " + esc(r.result_2atr) + " " + fmtR(best.b) + " R<br>Cumulative " + fmtR(best.c1) + " / " + fmtR(best.c2);
-    tip.style.display = "block";
+    tip.innerHTML = tipHtml(best); tip.style.display = "block";
     const wb = wrap.getBoundingClientRect(); let left = ev.clientX - wb.left + 14; if (left > wb.width - 190) left = ev.clientX - wb.left - 190;
     tip.style.left = left + "px"; tip.style.top = (ev.clientY - wb.top + 10) + "px";
   });
@@ -194,6 +207,38 @@ function drawTrades(all) {
     h += '<tr><td>' + esc(r.logged_utc) + '</td><td>' + esc(r.symbol) + '</td><td>' + esc(r.range) + '</td><td>' + esc(r.dir) + '</td><td>' + esc(r.entry_utc) + '</td><td class="num">' + esc(r.entry) + '</td><td>' + esc(r.result_1atr) + '</td><td class="num ' + cls(a) + '">' + fmtR(a) + '</td><td>' + esc(r.result_2atr) + '</td><td class="num ' + cls(b) + '">' + fmtR(b) + '</td><td class="num ' + cls(netPts(r, "1atr")) + '">' + fmtP(netPts(r, "1atr")) + '</td><td class="num ' + cls(netPts(r, "2atr")) + '">' + fmtP(netPts(r, "2atr")) + '</td><td>' + (r.alerted_live === "no" ? '<span class="pill">missed</span>' : esc(r.alerted_live)) + '</td></tr>';
   });
   el("trades").innerHTML = h;
+}
+
+// ---- Scheme 2 (gate series) ----
+fetch("data/scheme2.csv", { cache: "no-store" }).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); }).then(t => renderS2(parseCSV(t)))
+ .catch(() => { el("s2gate").textContent = "No scheme 2 trades published yet. The series starts on 2027-01-01."; });
+function renderS2(all) {
+  all.sort((a, b) => a.entry_utc.localeCompare(b.entry_utc));
+  const everything = all; all = all.filter(r => r.symbol === "GOLD");
+  const v = all.map(r => num(r.net_R)).filter(x => x != null), n = v.length;
+  const mean = n ? v.reduce((a, b) => a + b, 0) / n : null;
+  const sd = n > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : null;
+  const se = sd != null ? sd / Math.sqrt(n) : null;
+  const lo = se != null ? mean - 1.96 * se : null, hi = se != null ? mean + 1.96 * se : null;
+  const tot = v.reduce((a, b) => a + b, 0);
+  const tile = (k, x, nn, c) => '<div class="tile"><div class="k">' + k + '</div><div class="v ' + (c || "") + '">' + x + '</div><div class="n">' + nn + '</div></div>';
+  el("s2tiles").innerHTML =
+    tile("Trades (GOLD)", String(n), "gate needs 60") +
+    tile("Net R, total", n ? fmtR(tot) : "–", "both positions, 1 R = full stop risk", cls(n ? tot : null)) +
+    tile("Average net R per trade", n ? fmtR(mean) : "–", "gate: above 0", cls(n ? mean : null)) +
+    tile("95% range of the average", n > 1 ? fmtR(lo) + " to " + fmtR(hi) : "–", "gate: lower end above −0.05");
+  let g;
+  if (n < 60) g = "Gate not readable yet: " + n + " of 60 trades. No conclusion is drawn before 60.";
+  else g = (mean > 0 && lo > -0.05) ? "Gate passed on " + n + " trades (average above 0 and 95% range above −0.05 R)." : "Gate not passed on " + n + " trades.";
+  el("s2gate").textContent = g;
+  let h = '<tr><th>Entry (UTC)</th><th>Dir</th><th>Outcome</th><th class="num">Position 1</th><th class="num">Position 2</th><th class="num">Net R</th></tr>';
+  all.slice().reverse().forEach(r => { const x = num(r.net_R); h += '<tr><td>' + esc(r.entry_utc) + '</td><td>' + esc(r.dir) + '</td><td>' + esc(r.outcome) + '</td><td class="num">' + fmtR(num(r.leg1_R)) + '</td><td class="num">' + fmtR(num(r.leg2_R)) + '</td><td class="num ' + cls(x) + '">' + fmtR(x) + '</td></tr>'; });
+  el("s2trades").innerHTML = all.length ? h : "";
+  el("s2charts").innerHTML = "";
+  const syms = [...new Set(everything.map(r => r.symbol))];
+  syms.forEach(sym => { let c = 0; const pp = everything.filter(r => r.symbol === sym).map((r, j) => { const x = num(r.net_R) ?? 0; c += x; return { i: j + 1, r, x, c }; });
+    const card = mkChartCard(el("s2charts"), sym + " (" + pp.length + " trades)" + (sym === "GOLD" ? ", the gate instrument" : ", not part of the gate"), [["c", "var(--s1)", "Scheme 2 net R"]]);
+    drawChart(card, pp, [["c", "var(--s1)", "Net R"]], (b) => "<strong>#" + b.i + " " + esc(b.r.symbol) + " " + esc(b.r.dir) + "</strong><br>" + esc(b.r.entry_utc) + " UTC<br>" + esc(b.r.outcome) + "<br>Trade " + fmtR(b.x) + " R, cumulative " + fmtR(b.c) + " R"); });
 }
 </script>
 </body>
